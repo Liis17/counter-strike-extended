@@ -25,8 +25,13 @@ const ANCHOR_ALIASES = {
 	bottomleft: "bottom_left", bottomcenter: "bottom_center",
 	center_bottom: "bottom_center", bottomright: "bottom_right",
 };
-function normalizeAnchor(name) {
+const ROW_ELEMENTS = ["Health", "Battery", "Timer", "Ammo", "Money"];
+function rowScale(w, h) {
+	return Math.min(w / 960, 1.5, Math.max(1, h / 768));
+}
+function normalizeAnchor(name, id) {
 	const key = String(name || "").toLowerCase();
+	if (key === "bottom_row" && ROW_ELEMENTS.includes(id)) return key;
 	if (ANCHORS.includes(key)) return key;
 	return ANCHOR_ALIASES[key] || "top_left";
 }
@@ -259,12 +264,20 @@ function anchorAxes(anchor) {
 	return { vert, horiz };
 }
 function resolveAnchoredPos(anchor, lx, ly, resW, resH) {
+	if (anchor === "bottom_row") {
+		const k = rowScale(resW, resH);
+		return { x: resW / 2 + lx * k, y: resH - ly * k };
+	}
 	const { vert, horiz } = anchorAxes(anchor);
 	const x = horiz === "right" ? resW - lx : horiz === "center" ? resW / 2 + lx : lx;
 	const y = vert === "bottom" ? resH - ly : vert === "center" ? resH / 2 + ly : ly;
 	return { x, y };
 }
 function inverseAnchoredPos(anchor, x, y, resW, resH) {
+	if (anchor === "bottom_row") {
+		const k = rowScale(resW, resH);
+		return { x: (x - resW / 2) / k, y: (resH - y) / k };
+	}
 	const { vert, horiz } = anchorAxes(anchor);
 	const lx = horiz === "right" ? resW - x : horiz === "center" ? x - resW / 2 : x;
 	const ly = vert === "bottom" ? resH - y : vert === "center" ? y - resH / 2 : y;
@@ -303,6 +316,12 @@ function getElementPreview(id, e) {
 	const meta = getElementMeta(id);
 	const origin = resolveAnchoredPos(e.anchor, e.x, e.y, state.resW, state.resH);
 	const scale = Math.max(0.1, Number(e.scale) || 1);
+	if (e.anchor === "bottom_row") {
+		const k = rowScale(state.resW, state.resH);
+		const width = (id === "Ammo" ? 248 : 168) * k;
+		const height = 58 * k;
+		return { origin, left: origin.x - width / 2, top: origin.y - height / 2, width, height, scale: scale * k };
+	}
 	const width = meta.width * scale;
 	const height = meta.height * scale;
 	return {
@@ -530,7 +549,7 @@ function parseHudLayout(text) {
 		if (maybe !== undefined && maybe !== "}" && !isNaN(parseFloat(maybe)) && parseFloat(maybe) !== 0) {
 			scale = parseFloat(next());
 		}
-		elements[id] = { x, y, anchor: normalizeAnchor(anchor), scale, override: true };
+		elements[id] = { x, y, anchor: normalizeAnchor(anchor, id), scale, override: true };
 	}
 
 	const decorations = [];
@@ -1041,9 +1060,9 @@ function renderStage() {
 	}
 }
 
-function anchorSelect(value, onChange) {
+function anchorSelect(value, onChange, id) {
 	const sel = document.createElement("select");
-	for (const a of ANCHORS) {
+	for (const a of ROW_ELEMENTS.includes(id) ? [...ANCHORS, "bottom_row"] : ANCHORS) {
 		const opt = document.createElement("option");
 		opt.value = a;
 		opt.textContent = a;
@@ -1148,7 +1167,7 @@ function renderElementsList() {
 		scaleInput.min = "0.1";
 		scaleInput.title = "Масштабирует блок элемента в игре";
 		grid.appendChild(labeled("scale", scaleInput));
-		grid.appendChild(labeled("anchor", anchorSelect(e.anchor, (v) => { pushHistory(); e.anchor = v; renderStage(); })));
+		grid.appendChild(labeled("anchor", anchorSelect(e.anchor, (v) => { pushHistory(); e.anchor = v; renderStage(); }, id)));
 		row.appendChild(grid);
 
 		wireRowSelection(row, key);
